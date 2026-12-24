@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Without nix: edit the paths, copy to /Library/LaunchDaemons/, then
+     sudo launchctl bootstrap system /Library/LaunchDaemons/local.m6fan.plist
+     Remove --monitor-only only after the write test succeeded. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.m6fan</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>-m</string><string>m6fan</string>
+    <string>daemon</string><string>--monitor-only</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict><key>PYTHONPATH</key><string>/Users/YOU/dev/m6fan</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>LowPriorityIO</key><true/>
+  <key>StandardOutPath</key><string>/var/log/m6fan.out.log</string>
+  <key>StandardErrorPath</key><string>/var/log/m6fan.err.log</string>
+</dict>
+</plist>
