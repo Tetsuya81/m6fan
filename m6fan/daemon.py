@@ -18,7 +18,7 @@ import time
 from . import config as config_mod
 from .control import Controller
 from .logjsonl import JsonlLog
-from .macio import SMCError
+from .macio import SMCError, match_any
 
 
 class Daemon:
@@ -62,25 +62,20 @@ class Daemon:
         self.recent_events.append(rec)
 
     # ----------------------------------------------------------- tick --
-    def _hottest(self, patterns):
-        temps = self.hw.temps(patterns)
-        if not temps:
-            return None, None
-        name = max(temps, key=temps.get)
-        return temps[name], name
-
     def tick(self):
         t_start = time.perf_counter()
         now = self.clock()
-        try:
-            gpu, gpu_name = self._hottest(self.cfg["gpu_sensors"])
+        gpu, gpu_name, cpu = None, None, None
+        try:   # one read for both sets of sensors
+            temps = self.hw.temps(list(self.cfg["gpu_sensors"]) + list(self.cfg["cpu_sensors"]))
+            g = {k: v for k, v in temps.items() if match_any(k, self.cfg["gpu_sensors"])}
+            c = [v for k, v in temps.items() if match_any(k, self.cfg["cpu_sensors"])]
+            if g:
+                gpu_name = max(g, key=g.get)
+                gpu = g[gpu_name]
+            cpu = max(c) if c else None
         except Exception as e:  # sensor read failed: treat as missing
-            gpu, gpu_name = None, None
             self.event("sensor_error", error=str(e))
-        try:
-            cpu, _ = self._hottest(self.cfg["cpu_sensors"])
-        except Exception:
-            cpu = None
         fans = self.hw.fans()
         lo = min(f.min for f in fans) if fans else 0
         hi = max(f.max for f in fans) if fans else 0
