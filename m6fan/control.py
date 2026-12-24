@@ -1,13 +1,26 @@
 """Fan decision logic. Pure: no I/O, so it can be tested anywhere.
 
-The controller only ever *raises* the fan above what macOS would do when
-the GPU is hot. When it is cool it hands the fan back to macOS ("auto").
+The daemon passes in the hotter of the GPU and CPU temperatures. While that
+is on the curve we hold the fan, and macOS cannot raise it itself; when it
+is cool the fan goes back to macOS ("auto").
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 MODES = ("curve", "auto", "manual", "max")
+
+
+def pick_control_temp(temps: dict, wanted) -> tuple:
+    """(temperature, source) that drives the fan: the hottest of `wanted`.
+
+    If any wanted side cannot be read the answer is (None, None), which hands
+    the fan to macOS: holding it could hide heat on the side we cannot see.
+    """
+    if not wanted or any(temps.get(s) is None for s in wanted):
+        return None, None
+    src = max(wanted, key=lambda s: temps[s])
+    return temps[src], src
 
 
 @dataclass

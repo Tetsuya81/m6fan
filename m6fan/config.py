@@ -9,11 +9,12 @@ import copy
 import json
 
 DEFAULTS = {
-    # Which temperature drives the fan. Names are "hid:<sensor>" or
-    # "smc:<key>", with shell-style wildcards. The hottest match is used.
+    # Which temperatures drive the fan: the hotter of GPU and CPU. Names are
+    # "hid:<sensor>" or "smc:<key>", with shell-style wildcards. The hottest
+    # match in each list is used. An empty list leaves that side out.
     # Set these from `m6fan probe --watch` on your own Mac.
     "gpu_sensors": ["hid:*GPU*", "smc:Tg*"],
-    "cpu_sensors": ["hid:pACC*", "hid:PMU tdie*", "smc:Tp*"],
+    "cpu_sensors": ["hid:pACC*", "smc:Tp*", "smc:Te*"],
     # Fan curve: [temperature °C, rpm]. rpm may be "min" or "max" (the
     # fan's own limits). Below the first point the fan is left to macOS.
     "curve": [[60, "min"], [70, 2200], [78, 3200], [85, "max"]],
@@ -56,6 +57,11 @@ def load(path: str | None) -> dict:
 
 
 def validate(cfg: dict) -> None:
+    for k in ("gpu_sensors", "cpu_sensors"):
+        if not isinstance(cfg[k], list) or not all(isinstance(p, str) for p in cfg[k]):
+            raise ConfigError(f"{k} must be a list of sensor names")
+    if not cfg["gpu_sensors"] and not cfg["cpu_sensors"]:
+        raise ConfigError("gpu_sensors and cpu_sensors cannot both be empty")
     curve = cfg["curve"]
     if not isinstance(curve, list) or len(curve) < 2:
         raise ConfigError("curve needs at least two points")

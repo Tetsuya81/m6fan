@@ -7,7 +7,7 @@ import time
 import unittest
 
 from m6fan import config, macio
-from m6fan.control import Controller
+from m6fan.control import Controller, pick_control_temp
 from m6fan.daemon import Daemon
 from m6fan.hardware import FakeHardware
 from m6fan.logjsonl import JsonlLog, read_records
@@ -162,6 +162,46 @@ class TestDaemon(unittest.TestCase):
         self.run_ticks(d, clock, 80, gpu=45.0)
         self.assertFalse(hw.fan.manual)
         self.assertEqual(hw.writes[-1][0], "auto")
+
+    def test_hotter_side_wins(self):
+        both = ["gpu", "cpu"]
+        self.assertEqual(pick_control_temp({"gpu": 60.0, "cpu": 80.0}, both), (80.0, "cpu"))
+        self.assertEqual(pick_control_temp({"gpu": 81.0, "cpu": 80.0}, both), (81.0, "gpu"))
+        self.assertEqual(pick_control_temp({"gpu": 81.0, "cpu": None}, both), (None, None))
+        self.assertEqual(pick_control_temp({"gpu": 61.0, "cpu": None}, ["gpu"]), (61.0, "gpu"))
+
+    def test_hot_cpu_raises_fan_while_gpu_is_cool(self):
+        d, hw, clock, tmp = self.make()
+        hw.cpu = 80.0
+        self.run_ticks(d, clock, 20, gpu=45.0)
+        self.assertTrue(hw.fan.manual)
+        self.assertGreater(hw.fan.target, 3200)
+        s = [r for r in read_records(tmp) if r["kind"] == "sample"][-1]
+        self.assertEqual((s["control_source"], s["control_c"]), ("cpu", 80.0))
+        self.assertGreater(summarize(list(read_records(tmp)))["minutes_engaged_by_source"]["cpu"], 0)
+        hw.cpu = 40.0
+        self.run_ticks(d, clock, 100, gpu=45.0)
+        self.assertFalse(hw.fan.manual)
+
+    def test_cpu_rise_lifts_fan_already_held_for_gpu(self):
+        d, hw, clock, tmp = self.make()
+        hw.cpu = 50.0
+        self.run_ticks(d, clock, 5, gpu=62.0)
+        self.assertLess(hw.fan.target, 1500)
+        hw.cpu = 96.0
+        self.run_ticks(d, clock, 1, gpu=62.0)
+        self.assertEqual(hw.fan.target, 4900.0)
+        self.assertIn("over_temp", [r.get("type") for r in read_records(tmp)])
+
+    def test_missing_cpu_sensor_hands_back(self):
+        d, hw, clock, tmp = self.make()
+        self.run_ticks(d, clock, 5, gpu=80.0)
+        self.assertTrue(hw.fan.manual)
+        d.cfg["cpu_sensors"] = ["smc:none*"]
+        self.run_ticks(d, clock, 1, gpu=80.0)
+        self.assertFalse(hw.fan.manual)
+        ev = [r for r in read_records(tmp) if r.get("type") == "sensor_missing"]
+        self.assertEqual([e["source"] for e in ev], ["cpu"])
 
     def test_monitor_only_never_writes(self):
         d, hw, clock, tmp = self.make(monitor_only=True)

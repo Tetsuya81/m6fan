@@ -123,6 +123,7 @@ class FakeHardware:
         self.fail_writes = fail_writes
         self.fan = Fan(0, 1000.0, 1000.0, 1000.0, 4900.0, False)
         self.gpu = 45.0
+        self.cpu = None        # None: follows the GPU, 6°C cooler
         self.writes = []
         self._last = clock()
 
@@ -142,7 +143,7 @@ class FakeHardware:
     def temps(self, patterns=None):
         self._sim()
         out = {"hid:GPU MTR Temp Sensor1": round(self.gpu, 2),
-               "hid:pACC MTR Temp Sensor0": round(self.gpu - 6, 2)}
+               "hid:pACC MTR Temp Sensor0": round(self.gpu - 6 if self.cpu is None else self.cpu, 2)}
         if patterns is not None:
             out = {k: v for k, v in out.items() if match_any(k, patterns)}
         return out

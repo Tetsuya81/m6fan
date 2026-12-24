@@ -69,8 +69,10 @@ def render_lines(st: dict, width: int = 78, connected: bool = True, msg: str = "
     L.append("")
     L.append(f"GPU {fmt_c(st.get('gpu_c'))}   CPU {fmt_c(st.get('cpu_c'))}   "
              f"thermal: {st.get('thermal') or '--'}"[:w])
-    if st.get("gpu_sensor"):
-        L.append(f"  GPU sensor: {st['gpu_sensor']}"[:w])
+    for side in ("gpu", "cpu"):
+        if st.get(f"{side}_sensor"):
+            mark = "  <- drives the fan" if st.get("control_source") == side else ""
+            L.append(f"  {side.upper()} sensor: {st[f'{side}_sensor']}{mark}"[:w])
     for f in st.get("fans", []):
         bw = max(10, w - 44)
         tgt = f.get("target")
@@ -81,7 +83,7 @@ def render_lines(st: dict, width: int = 78, connected: bool = True, msg: str = "
     if hist:
         sw = max(10, w - 14)
         L.append("")
-        L.append(f"GPU °C  {sparkline([h.get('gpu') for h in hist], sw)}"[:w])
+        L.append(f"hotter  {sparkline([h.get('temp') for h in hist], sw)}"[:w])
         L.append(f"fan rpm {sparkline([h.get('rpm') for h in hist], sw)}"[:w])
         shown = hist[-sw:]
         span = (shown[-1].get("t", 0) - shown[0].get("t", 0)) / 60 if shown[0].get("t") else len(shown) * 2 / 60
@@ -127,10 +129,13 @@ class DirectReader:
         c = self.hw.temps(self.cfg["cpu_sensors"])
         fans = [f.as_dict() for f in self.hw.fans()]
         gname = max(g, key=g.get) if g else None
+        cname = max(c, key=c.get) if c else None
         st = {"gpu_c": g.get(gname) if gname else None, "gpu_sensor": gname,
-              "cpu_c": max(c.values()) if c else None, "fans": fans,
+              "cpu_c": c.get(cname) if cname else None, "cpu_sensor": cname, "fans": fans,
               "thermal": self.hw.thermal_state()}
-        self.history.append({"gpu": st["gpu_c"], "rpm": fans[0]["rpm"] if fans else None})
+        self.history.append({"gpu": st["gpu_c"],
+                             "temp": max((v for v in (st["gpu_c"], st["cpu_c"]) if v is not None), default=None),
+                             "rpm": fans[0]["rpm"] if fans else None})
         self.history = self.history[-600:]
         st["history"] = self.history
         return st

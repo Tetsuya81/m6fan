@@ -1,5 +1,5 @@
-"""The m6fan daemon: read the GPU temperature, raise the fan before macOS
-starts limiting the GPU, hand the fan back to macOS when cool, and keep a
+"""The m6fan daemon: read the GPU and CPU temperatures, raise the fan for the
+hotter one before macOS starts limiting the chip, hand the fan back to macOS when cool, and keep a
 light JSONL log for people and AIs to review.
 
 Runs as root under launchd. Talks to the TUI over a Unix socket.
@@ -16,7 +16,7 @@ import socket
 import time
 
 from . import config as config_mod
-from .control import Controller
+from .control import Controller, pick_control_temp
 from .logjsonl import JsonlLog
 from .macio import SMCError, match_any
 
@@ -39,7 +39,7 @@ class Daemon:
         self._lost_reported_t = -1e18
         self.lag_since: dict[int, float] = {}
         self.lag_reported: set[int] = set()
-        self.sensor_missing = False
+        self.sensor_missing: list[str] = []
         self.over_temp = False
         self.thermal = None
         self.history = collections.deque(maxlen=600)
@@ -65,55 +65,64 @@ class Daemon:
     def tick(self):
         t_start = time.perf_counter()
         now = self.clock()
-        gpu, gpu_name, cpu = None, None, None
+        gpu, gpu_name, cpu, cpu_name = None, None, None, None
         try:   # one read for both sets of sensors
             temps = self.hw.temps(list(self.cfg["gpu_sensors"]) + list(self.cfg["cpu_sensors"]))
             g = {k: v for k, v in temps.items() if match_any(k, self.cfg["gpu_sensors"])}
-            c = [v for k, v in temps.items() if match_any(k, self.cfg["cpu_sensors"])]
+            c = {k: v for k, v in temps.items() if match_any(k, self.cfg["cpu_sensors"])}
             if g:
                 gpu_name = max(g, key=g.get)
                 gpu = g[gpu_name]
-            cpu = max(c) if c else None
+            if c:
+                cpu_name = max(c, key=c.get)
+                cpu = c[cpu_name]
         except Exception as e:  # sensor read failed: treat as missing
             self.event("sensor_error", error=str(e))
         fans = self.hw.fans()
         lo = min(f.min for f in fans) if fans else 0
         hi = max(f.max for f in fans) if fans else 0
 
-        if gpu is None and not self.sensor_missing:
-            self.event("sensor_missing", patterns=self.cfg["gpu_sensors"])
-        elif gpu is not None and self.sensor_missing:
-            self.event("sensor_back", sensor=gpu_name)
-        self.sensor_missing = gpu is None
+        temps_by, names = {"gpu": gpu, "cpu": cpu}, {"gpu": gpu_name, "cpu": cpu_name}
+        wanted = [s for s in ("gpu", "cpu") if self.cfg[f"{s}_sensors"]]
+        for s in wanted:
+            if temps_by[s] is None and s not in self.sensor_missing:
+                self.event("sensor_missing", source=s, patterns=self.cfg[f"{s}_sensors"])
+            elif temps_by[s] is not None and s in self.sensor_missing:
+                self.event("sensor_back", source=s, sensor=names[s])
+        self.sensor_missing = [s for s in wanted if temps_by[s] is None]
+        temp, source = pick_control_temp(temps_by, wanted)
 
-        hot = gpu is not None and gpu >= float(self.cfg["emergency_c"])
+        hot = temp is not None and temp >= float(self.cfg["emergency_c"])
         if hot and not self.over_temp:
-            self.event("over_temp", gpu_c=gpu, sensor=gpu_name)
+            self.event("over_temp", source=source, sensor=names[source], gpu_c=gpu, cpu_c=cpu)
         self.over_temp = hot
 
-        d = self.ctrl.step(now, gpu, lo, hi)
+        d = self.ctrl.step(now, temp, lo, hi)
         for ev in self.ctrl.pop_events():
-            self.event(ev.pop("type"), **ev, gpu_c=gpu)
+            self.event(ev.pop("type"), **ev, source=source, gpu_c=gpu, cpu_c=cpu)
         self._apply(d, fans, now)
         self._check_follow(fans, now)
 
         thermal = self._thermal()
         if thermal != self.thermal:
             if self.thermal is not None or thermal not in (None, "nominal"):
-                self.event("thermal_state", state=thermal, previous=self.thermal, gpu_c=gpu)
+                self.event("thermal_state", state=thermal, previous=self.thermal,
+                           gpu_c=gpu, cpu_c=cpu)
             self.thermal = thermal
 
         loop_ms = (time.perf_counter() - t_start) * 1000
-        sample = {"t": now, "gpu": gpu, "cpu": cpu, "fans": [f.as_dict() for f in fans],
+        sample = {"t": now, "gpu": gpu, "cpu": cpu, "temp": temp, "source": source,
+                  "fans": [f.as_dict() for f in fans],
                   "decision": d, "loop_ms": loop_ms}
         self.window.append(sample)
-        self.history.append({"t": round(now, 1), "gpu": gpu,
+        self.history.append({"t": round(now, 1), "gpu": gpu, "temp": temp,
                              "rpm": round(fans[0].rpm) if fans else None})
         self.snapshot = {
             "t": round(now, 1), "mode": self.ctrl.mode, "mode_until": self.ctrl.mode_until,
             "engaged": d.engaged, "action": d.action, "reason": d.reason,
             "cmd_rpm": None if d.rpm is None else round(d.rpm),
-            "gpu_c": gpu, "gpu_sensor": gpu_name, "cpu_c": cpu,
+            "gpu_c": gpu, "gpu_sensor": gpu_name, "cpu_c": cpu, "cpu_sensor": cpu_name,
+            "control_c": temp, "control_source": source,
             "fans": [f.as_dict() for f in fans], "thermal": thermal,
             "writes_enabled": self.writes_enabled,
             "curve": self.cfg["curve"], "emergency_c": self.cfg["emergency_c"],
@@ -191,6 +200,7 @@ class Daemon:
             return
         gpus = [s["gpu"] for s in w if s["gpu"] is not None]
         cpus = [s["cpu"] for s in w if s["cpu"] is not None]
+        temps = [s["temp"] for s in w if s["temp"] is not None]
         last = w[-1]
         d = last["decision"]
         util = None
@@ -204,7 +214,10 @@ class Daemon:
             gpu_c=last["gpu"], gpu_c_max=max(gpus) if gpus else None,
             gpu_c_avg=round(sum(gpus) / len(gpus), 2) if gpus else None,
             gpu_sensor=self.snapshot.get("gpu_sensor"),
-            cpu_c_max=max(cpus) if cpus else None,
+            cpu_c=last["cpu"], cpu_c_max=max(cpus) if cpus else None,
+            cpu_sensor=self.snapshot.get("cpu_sensor"),
+            control_c=last["temp"], control_c_max=max(temps) if temps else None,
+            control_source=last["source"],
             fans=last["fans"], cmd_rpm=None if d.rpm is None else round(d.rpm),
             thermal=self.thermal, gpu_util=util, writes=self.writes_enabled,
             n=len(w), loop_ms=round(max(s["loop_ms"] for s in w), 2))

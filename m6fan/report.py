@@ -39,7 +39,13 @@ def summarize(records, emergency_c=95.0):
         return round(sum(w for s, w in zip(samples, weights) if pred(s)), 1)
 
     gpu = [s["gpu_c_max"] for s in samples if s.get("gpu_c_max") is not None]
+    cpu = [s["cpu_c_max"] for s in samples if s.get("cpu_c_max") is not None]
     rpm = [s["fans"][0]["rpm"] for s in samples if s.get("fans")]
+    out["cpu_c"] = {"p50": pct(cpu, 50), "p95": pct(cpu, 95), "max": max(cpu) if cpu else None}
+    out["minutes_cpu_at_or_above"] = {str(t): minutes(lambda s, t=t: (s.get("cpu_c_max") or 0) >= t)
+                                      for t in (70, 80, 85, 90, emergency_c)}
+    out["minutes_engaged_by_source"] = {src: minutes(
+        lambda s, src=src: s.get("engaged") and s.get("control_source") == src) for src in ("gpu", "cpu")}
     out["gpu_c"] = {"p50": pct(gpu, 50), "p95": pct(gpu, 95), "max": max(gpu) if gpu else None}
     out["minutes_gpu_at_or_above"] = {str(t): minutes(lambda s, t=t: (s.get("gpu_c_max") or 0) >= t)
                                       for t in (70, 80, 85, 90, emergency_c)}
@@ -55,8 +61,11 @@ def summarize(records, emergency_c=95.0):
     out["minutes_thermal_serious_or_worse"] = minutes(lambda s: s.get("thermal") in ("serious", "critical"))
     if hot_states:
         g = [s["gpu_c_max"] for s in hot_states if s.get("gpu_c_max") is not None]
+        # logs from before the CPU drove the fan have no control_c_max
+        g2 = [v for v in (s.get("control_c_max", s.get("gpu_c_max")) for s in hot_states) if v is not None]
         r = [s["fans"][0]["rpm"] for s in hot_states if s.get("fans")]
         out["while_thermal_serious"] = {"gpu_c_min": min(g) if g else None,
+                                        "control_c_min": min(g2) if g2 else None,
                                         "fan_rpm_min": min(r) if r else None}
     out["event_counts"] = dict(collections.Counter(e.get("type") for e in events))
     out["anomalies"] = [{k: v for k, v in e.items() if k not in ("v", "kind", "config")}
@@ -76,17 +85,17 @@ def hints(out, samples):
         if fmax and ts["fan_rpm_min"] < fmax - 150:
             h.append(f"macOS reported serious thermal pressure while the fan was at "
                      f"{ts['fan_rpm_min']} rpm, below its max {fmax}: start the curve earlier "
-                     f"or reach max below {ts.get('gpu_c_min')}°C.")
+                     f"or reach max below {ts.get('control_c_min')}°C.")
     if ev.get("fan_not_following") or ev.get("manual_lost", 0) > 3:
         h.append("The fan did not keep the speed m6fan set: re-run `probe --write-test` and "
                  "check write_method (md vs ftst).")
     if ev.get("sensor_missing"):
-        h.append("No GPU sensor matched gpu_sensors at times: run `probe --watch` under GPU load "
-                 "and set gpu_sensors to the sensors that rise.")
+        h.append("GPU or CPU sensors were missing at times (see source in the event), and macOS had the "
+                 "fan meanwhile: run `probe --watch` under load and fix gpu_sensors or cpu_sensors.")
     if ev.get("writes_disabled"):
         h.append("Writes were disabled after repeated errors; the daemon only monitored afterwards.")
     if out["samples"] and out["minutes_engaged"] == 0 and (out["gpu_c"]["max"] or 0) > 0:
-        h.append("The curve never engaged; that is fine if the GPU stayed cool.")
+        h.append("The curve never engaged; that is fine if the GPU and CPU stayed cool.")
     if (out["loop_ms_max"] or 0) > 200:
         h.append("A control step took over 200 ms; consider a longer control_interval_s.")
     return h
@@ -101,8 +110,8 @@ def main(args):
         return
     print(f"m6fan report: {s['samples']} samples, {s['events']} events"
           + (f", {s['from']} to {s['to']}" if s.get("from") else ""))
-    for k in ("gpu_c", "minutes_gpu_at_or_above", "fan_rpm", "minutes_fan_at_max",
-              "minutes_engaged", "minutes_by_mode", "minutes_thermal_serious_or_worse",
+    for k in ("gpu_c", "minutes_gpu_at_or_above", "cpu_c", "minutes_cpu_at_or_above", "fan_rpm", "minutes_fan_at_max",
+              "minutes_engaged", "minutes_engaged_by_source", "minutes_by_mode", "minutes_thermal_serious_or_worse",
               "while_thermal_serious", "event_counts", "loop_ms_max"):
         if k in s:
             print(f"{k}: {json.dumps(s[k], ensure_ascii=False)}")
