@@ -9,8 +9,7 @@ Mac mini (M6) で、m6fan がファンの回転数と温度センサーを読め
 - リポジトリの push
 
 ## 手順
-1. `m6fan.bundle` を `~/Downloads` などに置いたうえで（場所が違えば探す）、
-   `git clone ~/Downloads/m6fan.bundle ~/dev/m6fan && cd ~/dev/m6fan`。すでにあれば `git pull ~/Downloads/m6fan.bundle master`。
+1. `git clone https://github.com/Tetsuya81/m6fan ~/dev/m6fan && cd ~/dev/m6fan`（非公開リポジトリ）。すでにあれば `cd ~/dev/m6fan && git pull`。作業中の変更があれば止めて報告する。
 2. `python3 -m unittest discover tests` を実行する。失敗したらそこで止めて報告する。
 3. `python3 -m m6fan probe` を実行する。出力と、できた `probe-read-*.json` の場所を控える。
 4. GPU のセンサーを探す: `python3 -m m6fan probe --watch 120` を実行し、その間 GPU に負荷をかける。
