@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 
 DEFAULTS = {
     # Which temperatures drive the fan: the hotter of GPU and CPU. Names are
@@ -39,18 +40,37 @@ DEFAULTS = {
 }
 
 
+# The settings file belongs to an ordinary user but the daemon runs as root,
+# so it may not choose where root creates or deletes files, or who may talk to
+# the daemon. Paths are changed with --log-dir and --socket.
+SYSTEM_KEYS = ("log_dir", "socket_path", "socket_group")
+
+
 class ConfigError(ValueError):
     pass
 
 
-def load(path: str | None) -> dict:
+def default_path() -> str:
+    """$XDG_CONFIG_HOME/m6fan/config.json, or ~/.config/m6fan/config.json."""
+    base = os.environ.get("XDG_CONFIG_HOME", "")
+    if not os.path.isabs(base):      # the XDG spec says to ignore relative paths
+        base = os.path.expanduser("~/.config")
+    return os.path.join(base, "m6fan", "config.json")
+
+
+def load(path: str | None, missing_ok: bool = False) -> dict:
     cfg = copy.deepcopy(DEFAULTS)
-    if path:
+    if path and not (missing_ok and not os.path.exists(path)):
         with open(path) as f:
             user = json.load(f)
+        if not isinstance(user, dict):
+            raise ConfigError("the settings file must hold a JSON object")
         unknown = set(user) - set(DEFAULTS)
         if unknown:
             raise ConfigError(f"unknown settings: {', '.join(sorted(unknown))}")
+        system = set(user) & set(SYSTEM_KEYS)
+        if system:
+            raise ConfigError(f"not allowed in the settings file: {', '.join(sorted(system))}")
         cfg.update(user)
     validate(cfg)
     return cfg

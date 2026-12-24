@@ -3,18 +3,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from . import config as config_mod
-
-DEFAULT_CONFIG = "/etc/m6fan/config.json"
-
-
-def _config_path(p):
-    import os
-    if p:
-        return p
-    return DEFAULT_CONFIG if os.path.exists(DEFAULT_CONFIG) else None
 
 
 def main(argv=None):
@@ -24,7 +16,8 @@ def main(argv=None):
         return probe_main(argv[1:])
 
     ap = argparse.ArgumentParser(prog="m6fan")
-    ap.add_argument("--config", help=f"settings JSON (default {DEFAULT_CONFIG} if it exists)")
+    ap.add_argument("--config", help="settings JSON (default $XDG_CONFIG_HOME/m6fan/config.json, "
+                                     "else ~/.config/m6fan/config.json)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("probe", help="check what the SMC offers (see `m6fan probe -h`)")
     d = sub.add_parser("daemon", help="run the controller (root, under launchd)")
@@ -49,8 +42,10 @@ def main(argv=None):
     sub.add_parser("check-config", help="validate the settings and print them")
     a = ap.parse_args(argv)
 
-    cfg_path = _config_path(a.config)
-    cfg = config_mod.load(cfg_path)
+    cfg_path = a.config or config_mod.default_path()
+    # The daemon starts on the defaults until the user writes a file; anyone
+    # else naming a file with --config wants to hear that it is not there.
+    cfg = config_mod.load(cfg_path, missing_ok=a.cmd == "daemon" or not a.config)
     sock = getattr(a, "socket", None) or cfg["socket_path"]
 
     if a.cmd == "daemon":
@@ -74,4 +69,6 @@ def main(argv=None):
         from .report import main as report_main
         return report_main(a)
     if a.cmd == "check-config":
+        note = "" if os.path.exists(cfg_path) else " (not there: defaults only)"
+        print(f"settings file: {cfg_path}{note}", file=sys.stderr)
         print(json.dumps(cfg, ensure_ascii=False, indent=1))

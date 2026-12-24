@@ -5,6 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 
 from m6fan import config, macio
 from m6fan.control import Controller, pick_control_temp
@@ -123,6 +124,41 @@ class TestController(unittest.TestCase):
         self.assertEqual(d.rpm, self.HI)                # clamped
         d = c.step(61, 50.0, self.LO, self.HI)
         self.assertEqual(c.mode, "curve")
+
+
+class TestConfigFile(unittest.TestCase):
+    def write(self, data):
+        p = os.path.join(tempfile.mkdtemp(), "config.json")
+        with open(p, "w") as f:
+            json.dump(data, f)
+        return p
+
+    def test_default_path_follows_xdg(self):
+        with mock.patch.dict(os.environ, {"HOME": "/h", "XDG_CONFIG_HOME": "/x"}):
+            self.assertEqual(config.default_path(), "/x/m6fan/config.json")
+            for ignored in ("", "relative"):
+                os.environ["XDG_CONFIG_HOME"] = ignored
+                self.assertEqual(config.default_path(), "/h/.config/m6fan/config.json")
+            del os.environ["XDG_CONFIG_HOME"]
+            self.assertEqual(config.default_path(), "/h/.config/m6fan/config.json")
+
+    def test_missing_file(self):
+        self.assertEqual(config.load("/nonexistent/c.json", missing_ok=True), config.DEFAULTS)
+        with self.assertRaises(FileNotFoundError):
+            config.load("/nonexistent/c.json")
+
+    def test_user_file_cannot_move_root_owned_paths(self):
+        for k in config.SYSTEM_KEYS:
+            with self.assertRaises(config.ConfigError):
+                config.load(self.write({k: "/etc/x"}))
+
+    def test_reload_applies_file_and_keeps_system_paths(self):
+        tmp = tempfile.mkdtemp()
+        p = self.write({"hysteresis_c": 5.0})
+        d = Daemon(cfg(log_dir=tmp, socket_path="/custom.sock"), FakeHardware(), None, config_path=p)
+        d._reload()
+        self.assertEqual(d.ctrl.cfg["hysteresis_c"], 5.0)
+        self.assertEqual((d.cfg["log_dir"], d.cfg["socket_path"]), (tmp, "/custom.sock"))
 
 
 class TestDaemon(unittest.TestCase):

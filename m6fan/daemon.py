@@ -294,7 +294,7 @@ class Daemon:
         signal.signal(signal.SIGTERM, lambda *_: setattr(self, "stop", True))
         signal.signal(signal.SIGINT, lambda *_: setattr(self, "stop", True))
         signal.signal(signal.SIGHUP, lambda *_: setattr(self, "reload", True))
-        self.event("start", pid=os.getpid(), config=self.cfg)
+        self.event("start", pid=os.getpid(), config_path=self.config_path, config=self.cfg)
         if self.writes_enabled:
             self.release_all("startup")       # clear anything left by a crash
         sock = self._serve_socket()
@@ -337,10 +337,12 @@ class Daemon:
 
     def _reload(self):
         try:
-            new = config_mod.load(self.config_path)
+            new = config_mod.load(self.config_path, missing_ok=True)
         except Exception as e:
             self.event("config_error", error=str(e))
             return
+        for k in config_mod.SYSTEM_KEYS:      # fixed at start (--log-dir, --socket)
+            new[k] = self.cfg[k]
         self.cfg = new
         self.ctrl.cfg = new
         if hasattr(self.hw, "write_method"):
@@ -349,7 +351,7 @@ class Daemon:
 
 
 def main(args):
-    cfg = config_mod.load(args.config)
+    cfg = config_mod.load(args.config, missing_ok=True)
     if args.monitor_only:
         cfg["monitor_only"] = True
     if args.fake:

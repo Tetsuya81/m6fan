@@ -35,9 +35,10 @@ imports = [ inputs.m6fan.darwinModules.default ];
 services.m6fan = {
   enable = true;
   monitorOnly = true;        # 書き込み試験が通るまではログだけ
-  settings = { write_method = "md"; };
 };
 ```
+
+設定は `~/.config/m6fan/config.json`（XDG Base Directory に準拠）に、既定から変えたい項目だけを書く。ファイルがなければすべて既定値で動く。書き方と反映の仕方は `docs/CONFIG.md`。
 
 nix を使わない場合は `launchd/local.m6fan.plist` を参照。
 

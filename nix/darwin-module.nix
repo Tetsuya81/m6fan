@@ -16,21 +16,23 @@ in
       default = true;
       description = "Only log temperatures and fan speed; never write to the SMC.";
     };
-    settings = lib.mkOption {
-      type = lib.types.attrs;
-      default = { };
-      example = { write_method = "md"; gpu_sensors = [ "hid:GPU MTR Temp Sensor*" ]; };
-      description = "Overrides of m6fan's defaults; see docs/CONFIG.md.";
+    configFile = lib.mkOption {
+      type = lib.types.str;
+      default = "/Users/${config.system.primaryUser}/.config/m6fan/config.json";
+      defaultText = lib.literalExpression ''"/Users/''${config.system.primaryUser}/.config/m6fan/config.json"'';
+      description = ''
+        Settings file read by the daemon; defaults apply while it does not exist.
+        Edit it by hand or manage it with home-manager's xdg.configFile. See docs/CONFIG.md.
+      '';
     };
   };
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ pkg ];
-    environment.etc."m6fan/config.json".text = builtins.toJSON cfg.settings;
     launchd.daemons.m6fan.serviceConfig = {
       Label = "local.m6fan";
       ProgramArguments =
-        [ "${pkg}/bin/m6fan" "--config" "/etc/m6fan/config.json" "daemon" ]
+        [ "${pkg}/bin/m6fan" "--config" cfg.configFile "daemon" ]
         ++ lib.optional cfg.monitorOnly "--monitor-only";
       RunAtLoad = true;
       KeepAlive = true;

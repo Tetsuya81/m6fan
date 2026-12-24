@@ -10,7 +10,7 @@
 
 - `sudo` を使うこと、SMC への書き込み（`probe --write-test`、`--restore`、デーモンを書き込みありで動かす）
 - launchd への登録や nix の設定の適用（`darwin-rebuild switch` など）
-- `/etc/m6fan/config.json` を直接書き換えること（差分を提案して人が反映する）
+- `~/.config/m6fan/config.json` を直接書き換えること（差分を提案して人が反映する）
 
 ## 確かめるときのコマンド（読むだけ、root 不要）
 

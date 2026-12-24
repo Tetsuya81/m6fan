@@ -10,6 +10,7 @@
   <array>
     <string>/usr/bin/python3</string>
     <string>-m</string><string>m6fan</string>
+    <string>--config</string><string>/Users/YOU/.config/m6fan/config.json</string>
     <string>daemon</string><string>--monitor-only</string>
   </array>
   <key>EnvironmentVariables</key>

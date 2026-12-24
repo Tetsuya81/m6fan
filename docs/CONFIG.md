@@ -1,6 +1,11 @@
 # m6fan の設定
 
-既定値は `m6fan/config.py` の `DEFAULTS`。`/etc/m6fan/config.json`（nix なら `services.m6fan.settings`）に書いた項目だけが上書きされる。知らない項目名はエラーで止まる。`m6fan check-config` で最終的な値を確かめられ、デーモンは SIGHUP で読み直す。
+既定値は `m6fan/config.py` の `DEFAULTS`。設定ファイルに書いた項目だけが上書きされる。知らない項目名はエラーで止まる。
+
+- 場所: `$XDG_CONFIG_HOME/m6fan/config.json`。`XDG_CONFIG_HOME` がなければ `~/.config/m6fan/config.json`。ファイルがなければすべて既定値で動く。
+- デーモンは root で動き、ユーザーの環境変数を見られないので、launchd から `--config` で場所を渡す。nix では `services.m6fan.configFile`（既定は `/Users/<primaryUser>/.config/m6fan/config.json`）。
+- 反映: `m6fan check-config` で確かめてから `sudo launchctl kill SIGHUP system/local.m6fan`。読み直しに失敗したときは前の設定のまま動き、`config_error` を記録する。`start_mode` `monitor_only` `log_keep_days` の変更には再起動が要る。
+- `log_dir` `socket_path` `socket_group` は設定ファイルに書けない。一般ユーザーが書けるファイルから、root がファイルを作ったり消したりする場所を変えられないようにするため。場所は起動時の `--log-dir` と `--socket` で変える。
 
 | 項目 | 既定 | 説明 |
 |---|---|---|
@@ -17,9 +22,9 @@
 | `write_method` | `md` | `md`（モードキー=1 と目標回転数）か `ftst`（先に Ftst=1）。`probe --write-test` の結果に合わせる |
 | `control_interval_s` | 2.0 | 温度を読む間隔（0.5 以上） |
 | `log_interval_s` | 10.0 | ログ1行の間隔 |
-| `log_dir` | `/var/log/m6fan` | |
+| `log_dir` | `/var/log/m6fan` | 設定ファイルには書けない |
 | `log_keep_days` | 14 | |
-| `socket_path` / `socket_group` | `/var/run/m6fan.sock` / `admin` | TUI からモードを変えられるのはこのグループの人 |
+| `socket_path` / `socket_group` | `/var/run/m6fan.sock` / `admin` | TUI からモードを変えられるのはこのグループの人。設定ファイルには書けない |
 | `manual_timeout_min` | 30 | manual と max はこの分数で curve に戻る |
 | `fan_follow_tolerance_rpm` / `fan_follow_grace_s` | 300 / 20 | 回転数が指示に届かないと判断する幅と猶予 |
 | `log_gpu_util` | true | ログ1行ごとに ioreg で GPU 使用率を読む |
