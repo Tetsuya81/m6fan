@@ -141,7 +141,10 @@ def run(cfg, socket_path, fake=False):
 
     def loop(scr):
         nonlocal direct
-        curses.curs_set(0)
+        try:
+            curses.curs_set(0)
+        except curses.error:   # some terminals cannot hide the cursor
+            pass
         scr.timeout(2000)
         msg = ""
         while True:

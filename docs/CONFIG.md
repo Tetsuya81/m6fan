@@ -4,7 +4,7 @@
 
 | 項目 | 既定 | 説明 |
 |---|---|---|
-| `gpu_sensors` | `["hid:*GPU*", "smc:Tg*"]` | 制御に使う温度。ワイルドカード可、合うものの最高値を使う。`probe --watch` の結果で絞る |
+| `gpu_sensors` | `["hid:*GPU*", "smc:Tg*"]` | 制御に使う温度。ワイルドカード可、合うものの最高値を使う。`probe --watch` の結果で絞る。M6 (Mac18,5, macOS 27.4) では名前に GPU を含む HID センサーはなく、`smc:Tg*` の18個が GPU 負荷で上がった（2026-12-24 の確認） |
 | `cpu_sensors` | `["hid:pACC*", "hid:PMU tdie*", "smc:Tp*"]` | 記録用の CPU 温度 |
 | `curve` | `[[60,"min"],[70,2200],[78,3200],[85,"max"]]` | [°C, rpm] の折れ線。最初の点より低いと macOS に任せる。最後は 92°C 以下で `"max"` が必須 |
 | `hysteresis_c` | 3.0 | 下げるときはこの分だけ冷えてから |
